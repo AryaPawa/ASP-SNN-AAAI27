@@ -13,7 +13,36 @@ from asp.eval import collect
 from asp.model import ASPConfig, ASPModel
 from asp.train import train_model
 from asp import anytime as AT
+from asp.metrics import welch_ttest, ci95
 from asp.oracle import collect_oracle, collect_with_policy
+
+
+# T24 (AAAI checklist): the significance of any reported improvement must be
+# judged with an appropriate statistical test. These helpers turn the raw
+# per-seed / per-sample outputs into p-values and confidence intervals so the
+# learned-vs-random and learned-vs-fps gaps carry a test, not just a mean.
+def per_sample_correct(raw: dict, k: int) -> np.ndarray:
+    # Per-sample 0/1 correctness at anytime step k, aligned by test index.
+    preds = raw["logits"][:, k - 1].argmax(-1)
+    return (preds == raw["labels"]).detach().cpu().numpy().astype(np.float64)
+
+
+def paired_bootstrap(a: np.ndarray, b: np.ndarray,
+                     n_boot: int = 10000, seed: int = 0) -> dict:
+    # Paired bootstrap over test samples: a, b are aligned per-sample
+    # correctness arrays for the two policies on the SAME samples (and seeds),
+    # so the difference is paired. Far better powered than a 3-point t-test.
+    rng = np.random.default_rng(seed)
+    n = len(a)
+    diff = a - b
+    idx = rng.integers(0, n, size=(n_boot, n))
+    boots = diff[idx].mean(axis=1)
+    lo, hi = np.percentile(boots, [2.5, 97.5])
+    p = 2.0 * min((boots <= 0).mean(), (boots >= 0).mean())
+    return {"mean_diff_pct": float(diff.mean() * 100),
+            "boot_ci95_lo_pct": float(lo * 100),
+            "boot_ci95_hi_pct": float(hi * 100),
+            "p_bootstrap": float(min(p, 1.0)), "n_samples": int(n)}
 
 
 def make_loaders(cfg):
@@ -32,6 +61,12 @@ def train_one(cfg, policy, tr, te, device):
 
 
 def main():
+    # The report contains theta glyphs; a cp1252 Windows console would raise on
+    # print(). Prefer UTF-8 stdout, degrading gracefully where unavailable.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", required=True)
     ap.add_argument("--exp", required=True)
@@ -39,6 +74,10 @@ def main():
     ap.add_argument("--epochs", type=int, default=None)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--out", default="results")
+    ap.add_argument("--test", choices=["ttest", "bootstrap"], default="ttest",
+                    help="significance test for policy comparisons (T24). "
+                         "'ttest' = Welch across seeds; 'bootstrap' = paired "
+                         "bootstrap over test samples (better powered at n=3).")
     a = ap.parse_args()
 
     base = yaml.safe_load(open(a.base))
@@ -55,6 +94,10 @@ def main():
     RULES = ["learned", "random", "fps_order", "oracle", "swap_random", "swap_fps"]
     bucket = {r: [] for r in RULES}
     flat_rows = []
+    # T24: accumulate per-sample correctness for the compared policies, across
+    # seeds, so a paired bootstrap over test samples is available.
+    SIG_RULES = ["learned", "random", "fps_order"]
+    psc = {r: {k: [] for k in ks} for r in SIG_RULES}
 
     for seed in seeds:
         print(f"\n########## seed {seed} ##########", flush=True)
@@ -79,6 +122,9 @@ def main():
             s = AT.summarize_rule(raw, thetas, ks)
             s.update({"rule": rule, "seed": seed})
             bucket[rule].append(s)
+            if rule in psc:
+                for k in ks:
+                    psc[rule][k].append(per_sample_correct(raw, k))
             row = {"experiment": exp["experiment"], "dataset": base["dataset"],
                    "rule": rule, "seed": seed, "acc_full_K": s["acc_full_K"]}
             row.update({f"acc@{k}": s["anytime"][k] for k in ks})
@@ -97,6 +143,62 @@ def main():
     def agg(rule, field_getter):
         vals = [field_getter(s) for s in bucket[rule]]
         return np.mean(vals), np.std(vals)
+
+    # T24: significance of learned-vs-random and learned-vs-fps at every k.
+    n_seeds = len(seeds)
+    comparisons = [("learned", "random"), ("learned", "fps_order")]
+    sig_rows = []
+    sig_lines = ["", "=" * 110,
+                 f"STATISTICAL SIGNIFICANCE (T24) — test={a.test}, "
+                 f"n_seeds={n_seeds}", "=" * 110]
+    if n_seeds < 2:
+        sig_lines.append("  (need >=2 seeds for a variance estimate; skipping)")
+    for a_rule, b_rule in comparisons:
+        if not bucket[a_rule] or not bucket[b_rule]:
+            continue
+        for k in ks:
+            a_vals = [s["anytime"][k] * 100 for s in bucket[a_rule]]
+            b_vals = [s["anytime"][k] * 100 for s in bucket[b_rule]]
+            tt = welch_ttest(a_vals, b_vals)
+            ca, cb = ci95(a_vals), ci95(b_vals)
+            row = {"comparison": f"{a_rule}_vs_{b_rule}", "k": k,
+                   "mean_A_pct": ca["mean"], "ci95_A_pct": ca["ci95"],
+                   "mean_B_pct": cb["mean"], "ci95_B_pct": cb["ci95"],
+                   "mean_diff_pct": tt["mean_diff"], "t": tt["t"],
+                   "p_ttest_normal_approx": tt["p_normal_approx"],
+                   "p_bootstrap": "", "boot_ci95_lo_pct": "",
+                   "boot_ci95_hi_pct": "", "n_boot_samples": ""}
+            if a.test == "bootstrap" and psc[a_rule][k] and psc[b_rule][k]:
+                arr_a = np.concatenate(psc[a_rule][k])
+                arr_b = np.concatenate(psc[b_rule][k])
+                bs = paired_bootstrap(arr_a, arr_b)
+                row.update({"p_bootstrap": bs["p_bootstrap"],
+                            "boot_ci95_lo_pct": bs["boot_ci95_lo_pct"],
+                            "boot_ci95_hi_pct": bs["boot_ci95_hi_pct"],
+                            "n_boot_samples": bs["n_samples"]})
+            sig_rows.append(row)
+            if a.test == "bootstrap" and row["p_bootstrap"] != "":
+                sig_lines.append(
+                    f"  {a_rule:>7} vs {b_rule:<9} @k={k:<2}: "
+                    f"diff={row['mean_diff_pct']:+5.2f}pp  "
+                    f"boot95%=[{row['boot_ci95_lo_pct']:+5.2f},"
+                    f"{row['boot_ci95_hi_pct']:+5.2f}]  "
+                    f"p_boot={row['p_bootstrap']:.4f}")
+            else:
+                sig_lines.append(
+                    f"  {a_rule:>7} vs {b_rule:<9} @k={k:<2}: "
+                    f"diff={row['mean_diff_pct']:+5.2f}pp  "
+                    f"t={row['t']:+5.2f}  p~={row['p_ttest_normal_approx']:.4f}")
+    sig_lines.append(
+        "  Caveat (supp. §I): with n=3 seeds a standard-deviation estimate "
+        "carries ~40% relative error; treat the Welch p-values as indicative "
+        "and prefer --test bootstrap for a per-sample-powered comparison.")
+    if sig_rows:
+        sig_keys = list(sig_rows[0].keys())
+        with open(os.path.join(out_dir, "significance.csv"), "w", newline="",
+                  encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=sig_keys)
+            w.writeheader(); w.writerows(sig_rows)
 
     lines = []
     lines.append("=" * 110)
@@ -144,10 +246,14 @@ def main():
     lines.append("    oracle>>random≈learned                -> structure exists, POLICY UNDERPOWERED")
     lines.append("    oracle≈random                         -> selection doesn't help at this M -> pivot")
     lines.append("=" * 110)
+    lines.extend(sig_lines)
     report = "\n".join(lines)
     print(report)
-    open(os.path.join(out_dir, "table_s4.txt"), "w").write(report)
-    print("\nwrote:", os.path.join(out_dir, "rows.csv"), "and table_s4.txt")
+    with open(os.path.join(out_dir, "table_s4.txt"), "w",
+              encoding="utf-8") as f:
+        f.write(report)
+    wrote = "rows.csv, table_s4.txt" + (", significance.csv" if sig_rows else "")
+    print("\nwrote:", wrote, "in", out_dir)
 
 if __name__ == "__main__":
     main()
