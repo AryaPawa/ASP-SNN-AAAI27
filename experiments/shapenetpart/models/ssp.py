@@ -1,3 +1,11 @@
+"""Slice-Selection Policy scorer for the ShapeNetPart segmentor (supp. B.2).
+
+The learned mode uses the bilinear-tanh scorer
+q_{t,m} = w^T tanh(W_u b_{t-1} + W_g g_m) (the paper default); "dot" is kept as
+a legacy option. Category conditioning and the boundary bias are additive terms
+on the key/score and are orthogonal to the score form.
+"""
+
 import torch
 import torch.nn as nn
 
@@ -6,15 +14,20 @@ class SSP(nn.Module):
     def __init__(self, belief_dim: int, geo_dim: int = 8,
                  d_ssp: int = 128, mode: str = 'learned',
                  num_categories: int = 0, cat_emb_dim: int = 8,
-                 use_boundary_bias: bool = False):
+                 use_boundary_bias: bool = False, score_form: str = 'tanh'):
         super().__init__()
         assert mode in ('learned', 'random', 'fps_order'), \
             f"Unknown ssp_mode: {mode}"
+        assert score_form in {"tanh", "dot"}
         self.mode = mode
+        self.score_form = score_form
 
         self.key_proj   = nn.Linear(belief_dim, d_ssp, bias=False)
         self.query_proj = nn.Linear(geo_dim, d_ssp, bias=False)
         self.scale      = d_ssp ** -0.5
+        if score_form == "tanh":
+            self.w_score = nn.Parameter(torch.zeros(d_ssp))
+            nn.init.normal_(self.w_score, std=d_ssp ** -0.5)
 
         self.num_categories = num_categories
         if num_categories > 0:
@@ -51,7 +64,12 @@ class SSP(nn.Module):
                 key = key + cat_key
 
             query  = self.query_proj(geo)
-            scores = (query * key.unsqueeze(1)).sum(-1) * self.scale
+            if self.score_form == "tanh":
+                # q_{t,m} = w^T tanh(W_u b_{t-1} + W_g g_m); the category key is
+                # folded into b_{t-1} above before the tanh.
+                scores = torch.tanh(key.unsqueeze(1) + query) @ self.w_score
+            else:
+                scores = (query * key.unsqueeze(1)).sum(-1) * self.scale
 
             if self.boundary_weight is not None and boundary_scores is not None:
                 scores = scores + self.boundary_weight * boundary_scores

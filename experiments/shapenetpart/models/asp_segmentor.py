@@ -265,6 +265,7 @@ class ASPSegmentor(nn.Module):
             num_categories=self.num_cats,
             cat_emb_dim=getattr(cfg, 'cat_emb_dim', 8),
             use_boundary_bias=self.use_boundary_aware,
+            score_form=getattr(cfg, 'score_form', 'tanh'),
         )
         self.belief_to_feat = nn.Linear(cfg.hidden_dim, cfg.feat_dim, bias=False)
         self.belief_norm    = nn.LayerNorm(cfg.hidden_dim)

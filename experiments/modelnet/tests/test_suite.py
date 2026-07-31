@@ -49,15 +49,23 @@ es_lo = M.exits_from_margins(inf["margins"], 0.2).float().mean()
 es_hi = M.exits_from_margins(inf["margins"], 0.9).float().mean()
 check("E[T] monotone in theta", es_lo <= es_hi + 1e-6, f"{es_lo:.2f} vs {es_hi:.2f}")
 
-d, D = 64, 64
-check("ssp params = d*(D+6) full rank",
-      model.ssp.param_count() == d * (D + 6), str(model.ssp.param_count()))
 from asp.ssp import SSP
-budget = SSP(d_model=128, d_ssp=64, rank=8)
-check("rank-8 budget ~2K params at D=128", budget.param_count() == 8*128 + 8*64 + 64*6,
+from asp.geometry import DESC_DIM
+d, Dm = 64, 64
+# T1: tanh scorer adds w (d_ssp params) -> d_ssp*(d_model + d_desc + 1).
+check("tanh ssp params = d*(Dm+DESC+1)",
+      model.ssp.param_count() == d * (Dm + DESC_DIM + 1),
+      str(model.ssp.param_count()))
+tanh_min = SSP(d_model=128, d_ssp=64, d_desc=6, score_form="tanh")
+check("tanh minimal params = d*(128+6+1)",
+      tanh_min.param_count() == 64 * (128 + 6 + 1), str(tanh_min.param_count()))
+# Legacy dot form (used by the bundled diagnostics): no w, exact bilinear rank.
+budget = SSP(d_model=128, d_ssp=64, rank=8, score_form="dot")
+check("dot rank-8 budget params", budget.param_count() == 8*128 + 8*64 + 64*6,
       str(budget.param_count()))
-b6 = SSP(d_model=128, d_ssp=6)
-check("minimal exact d=6 params", b6.param_count() == 6 * (128 + 6), str(b6.param_count()))
+b6 = SSP(d_model=128, d_ssp=6, score_form="dot")
+check("dot minimal d=6 params", b6.param_count() == 6 * (128 + 6),
+      str(b6.param_count()))
 
 r = torch.linalg.matrix_rank(budget.bilinear_form()).item()
 check("rank(B) <= 6", r <= 6, f"rank={r}")

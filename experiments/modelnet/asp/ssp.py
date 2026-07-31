@@ -9,17 +9,28 @@ MASK_VALUE = -1e9
 
 class SSP(nn.Module):
     def __init__(self, d_model: int, d_desc: int = 6, d_ssp: int = 64,
-                 rank: int = 0, policy: str = "ssp", use_mask: bool = True):
+                 rank: int = 0, policy: str = "ssp", use_mask: bool = True,
+                 score_form: str = "tanh"):
         super().__init__()
         assert policy in {"ssp", "random", "fixed", "geometry_only"}
+        assert score_form in {"tanh", "dot"}
         self.d_model, self.d_desc, self.d_ssp = d_model, d_desc, d_ssp
         self.policy, self.use_mask, self.rank = policy, use_mask, rank
+        # Paper Eq. (policy scoring), supplementary B.2:
+        #   q_{t,m} = w^T tanh(W_u b_{t-1} + W_g g_m),
+        # with W_u == self.Wk, W_g == self.Wq, w == self.w_score. B.2 states the
+        # tanh form "is what was trained everywhere in this paper"; the "dot"
+        # form is retained only so the bundled seed-0 diagnostics still load.
+        self.score_form = score_form
         if rank and rank > 0:
             self.Wk = nn.Sequential(nn.Linear(d_model, rank, bias=False),
                                     nn.Linear(rank, d_ssp, bias=False))
         else:
             self.Wk = nn.Linear(d_model, d_ssp, bias=False)
         self.Wq = nn.Linear(d_desc, d_ssp, bias=False)
+        if score_form == "tanh":
+            self.w_score = nn.Parameter(torch.zeros(d_ssp))
+            nn.init.normal_(self.w_score, std=d_ssp ** -0.5)
         if policy == "geometry_only":
             self.static_key = nn.Parameter(torch.randn(d_ssp) / d_ssp ** 0.5)
 
@@ -42,7 +53,13 @@ class SSP(nn.Module):
         else:
             key = self.Wk(u)
         query = self.Wq(desc)
-        s = torch.einsum("bd,bkd->bk", key, query) / self.d_ssp ** 0.5
+        if self.score_form == "tanh":
+            # q_{t,m} = w^T tanh(W_u b_{t-1} + W_g g_m); broadcast the belief key
+            # over the M chunk axis, then project with w.
+            h = torch.tanh(key.unsqueeze(1) + query)      # (B, M, d_ssp)
+            s = h @ self.w_score                          # (B, M)
+        else:  # "dot" -- legacy, retained for the bundled seed-0 diagnostics
+            s = torch.einsum("bd,bkd->bk", key, query) / self.d_ssp ** 0.5
         if self.policy == "random":
             s = torch.rand_like(s)
         elif self.policy == "fixed":

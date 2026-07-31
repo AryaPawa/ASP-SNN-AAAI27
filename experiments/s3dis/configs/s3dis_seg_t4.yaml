@@ -73,3 +73,5 @@ log_dir: logs
 ckpt_dir: checkpoints
 seed: 42
 num_workers: 0
+
+score_form: tanh

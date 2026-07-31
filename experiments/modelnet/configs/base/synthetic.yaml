@@ -20,3 +20,6 @@ tau_start: 1.0
 tau_end: 0.5
 eval_every: 5
 seeds: [0, 1, 2, 3, 4]
+
+# T1: bilinear-tanh scorer is the paper default (supp. B.2).
+score_form: tanh

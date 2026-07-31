@@ -25,6 +25,9 @@ class ASPConfig:
     ssp_rank: int = 0
     policy: str = "ssp"
     use_mask: bool = True
+    # T1: bilinear-tanh scorer (supp. B.2) is the paper default; "dot" is the
+    # legacy form kept for the bundled seed-0 diagnostic checkpoints.
+    score_form: str = "tanh"
     drop_desc: list = field(default_factory=list)
     tau_mem: float = 2.0
     v_th: float = 1.0
@@ -126,7 +129,7 @@ class ASPModel(nn.Module):
 
         self.readout = LeakyReadout(cfg.d_model, cfg.num_classes, cfg.tau_mem)
         self.ssp = SSP(cfg.d_model, DESC_DIM, cfg.d_ssp, cfg.ssp_rank,
-                       cfg.policy, cfg.use_mask)
+                       cfg.policy, cfg.use_mask, cfg.score_form)
 
     def ssp_param_count(self) -> int:
         return self.ssp.param_count()

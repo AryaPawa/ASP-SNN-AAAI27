@@ -11,6 +11,10 @@ d_ssp: 64
 ssp_rank: 0
 policy: ssp
 use_mask: true
+score_form: dot
+geo_dim: 6
+chunking: flat
+exit_readout: last
 theta: 0.7
 epochs: 30
 lr: 0.001

@@ -82,3 +82,4 @@ lovasz_lambda: 1.0
 use_room_prior: true
 room_prior_anchors: 64
 room_prior_k: 32
+score_form: tanh
