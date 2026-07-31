@@ -1,9 +1,22 @@
+"""Lovasz-Softmax loss for the S3DIS segmentor.
+
+Adapted from the reference implementation accompanying:
+    M. Berman, A. R. Triki, M. B. Blaschko,
+    "The Lovasz-Softmax loss: A tractable surrogate for the optimization of the
+    intersection-over-union measure in neural networks", CVPR 2018.
+Original code released by the authors under the MIT License. This module keeps
+the gradient construction and per-class surrogate of that work; only tensor
+plumbing was adapted for the ASP segmentor. See THIRD_PARTY_NOTICES.md.
+"""
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 
 def _lovasz_grad(gt_sorted: torch.Tensor) -> torch.Tensor:
+    # Berman et al. (2018), Alg. 1: gradient of the Lovasz extension of the
+    # Jaccard loss over the sorted-error vector.
     p = gt_sorted.numel()
     gts = gt_sorted.sum()
     intersection = gts - gt_sorted.float().cumsum(0)

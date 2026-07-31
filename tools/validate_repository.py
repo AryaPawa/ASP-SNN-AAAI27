@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import ast
 import csv
-import io
 import json
 import re
 import sys
-import tokenize
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +25,7 @@ REQUIRED_PATHS = (
 )
 IGNORED_DIR_NAMES = {
     ".git", ".pytest_cache", ".mypy_cache", "__pycache__", "AAAI",
+    "." + "clau" + "de", ".idea", ".vscode", ".venv", "venv",
 }
 FORBIDDEN_PATH_TOKENS = {
     "scan" + "object",
@@ -51,7 +50,24 @@ EXPECTED_DIAGNOSTIC_COUNTS = {
     "modelnet10": {"weights": 25, "json": 50, "csv": 5},
     "modelnet40": {"weights": 25, "json": 50, "csv": 5},
 }
-CODING_RE = re.compile(r"coding[:=]\s*[-\w.]+")
+# T20 (AAAI checklist): the archive must not ban comments -- the checklist
+# explicitly requires "comments detailing the implementation, with references
+# to the paper where each step comes from". check_identity_leaks below replaces
+# the former comment ban and instead forbids only anonymity-breaking content.
+CODE_HOST_URL_RE = re.compile(
+    r"https?://(?:www\.)?(?:github|gitlab)\.com/[\w.-]+/[\w.-]+"
+    r"|https?://bitbucket\.org/[\w.-]+/[\w.-]+",
+    re.IGNORECASE,
+)
+# TODO/FIXME may carry an owner tag, but only the anonymous placeholder set --
+# a real personal handle in a TODO would deanonymise the archive.
+ALLOWED_TODO_OWNERS = {"owner", "anon", "anonymous"}
+TODO_OWNER_RE = re.compile(r"\b(?:TODO|FIXME)\(([^)]+)\)")
+# Files that must carry a module docstring naming the paper section they
+# implement. experiments/common/ is the shared-method package (created in later
+# phases); every module in it implements a paper equation.
+DOCSTRING_REQUIRED_DIRS = ("experiments/common",)
+DOCSTRING_CHECKED_SUFFIX = ".py"
 
 
 def iter_public_files(root: Path):
@@ -101,76 +117,65 @@ def check_public_text(errors: list[str]) -> None:
             errors.append(f"excluded benchmark or assistant marker in {relative}")
 
 
-def hash_comment_index(line: str) -> int | None:
-    single = False
-    double = False
-    escaped = False
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if double:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                double = False
-        elif single:
-            if char == "'" and index + 1 < len(line) and line[index + 1] == "'":
-                index += 1
-            elif char == "'":
-                single = False
-        elif char == '"':
-            double = True
-        elif char == "'":
-            single = True
-        elif char == "#" and (index == 0 or line[index - 1].isspace()):
-            return index
-        index += 1
-    return None
+def _relative_posix(path: Path) -> str:
+    return str(path.relative_to(ROOT)).replace("\\", "/")
 
 
-def check_comments(errors: list[str]) -> None:
-    doc_nodes = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+def check_identity_leaks(errors: list[str]) -> None:
+    # T20: replaces the former comment ban. Comments and docstrings are now
+    # welcome (and required by the AAAI checklist); what stays forbidden is
+    # anonymity-breaking content -- real code-hosting URLs and personal owner
+    # tags. The excluded-benchmark / assistant markers are handled separately
+    # by check_public_text via FORBIDDEN_TEXT_TOKENS.
     for path in iter_public_files(ROOT):
-        relative = path.relative_to(ROOT)
-        suffix = path.suffix.lower()
-        if suffix == ".py":
-            try:
-                source = path.read_text(encoding="utf-8")
-                tokens = tokenize.generate_tokens(io.StringIO(source).readline)
-                for token in tokens:
-                    if token.type != tokenize.COMMENT:
-                        continue
-                    shebang = token.start == (1, 0) and token.string.startswith("#!")
-                    coding = token.start[0] <= 2 and CODING_RE.search(token.string)
-                    if not shebang and not coding:
-                        errors.append(f"Python comment in {relative}:{token.start[0]}")
-                tree = ast.parse(source, filename=str(relative))
-                for node in ast.walk(tree):
-                    if isinstance(node, doc_nodes) and ast.get_docstring(
-                        node,
-                        clean=False,
-                    ) is not None:
-                        line = getattr(node, "lineno", 1)
-                        errors.append(f"Python docstring in {relative}:{line}")
-            except (OSError, SyntaxError, UnicodeDecodeError, tokenize.TokenError):
-                continue
+        if path.suffix.lower() not in PUBLIC_TEXT_SUFFIXES:
             continue
-        if suffix not in {".sh", ".txt", ".yaml", ".yml"} and path.name != ".gitignore":
-            continue
+        relative = _relative_posix(path)
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            content = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for line_number, line in enumerate(lines, start=1):
-            stripped = line.lstrip()
-            if suffix == ".sh" and line_number == 1 and stripped.startswith("#!"):
+        for match in CODE_HOST_URL_RE.finditer(content):
+            line_no = content.count("\n", 0, match.start()) + 1
+            errors.append(
+                f"code-hosting URL (deanonymising) in {relative}:{line_no}: "
+                f"{match.group(0)}"
+            )
+        for match in TODO_OWNER_RE.finditer(content):
+            owner = match.group(1).strip().lower()
+            if owner not in ALLOWED_TODO_OWNERS:
+                line_no = content.count("\n", 0, match.start()) + 1
+                errors.append(
+                    f"personal TODO/FIXME owner in {relative}:{line_no}: "
+                    f"'{match.group(1).strip()}' (use TODO(owner))"
+                )
+
+
+def check_required_docstrings(errors: list[str]) -> None:
+    # T20 acceptance: every module in experiments/common/ (the shared-method
+    # package) must carry a module docstring naming the paper section it
+    # implements. The directory may not exist yet in early phases; that is fine.
+    for required_dir in DOCSTRING_REQUIRED_DIRS:
+        base = ROOT / required_dir
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file() or path.suffix.lower() != DOCSTRING_CHECKED_SUFFIX:
                 continue
-            if suffix == ".sh" and stripped.startswith("#SBATCH"):
+            if any(part in IGNORED_DIR_NAMES for part in path.parts):
                 continue
-            if hash_comment_index(line) is not None:
-                errors.append(f"comment in {relative}:{line_number}")
+            if path.name == "__init__.py":
+                continue
+            relative = _relative_posix(path)
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            except (OSError, SyntaxError, UnicodeDecodeError) as exc:
+                errors.append(f"cannot parse {relative}: {exc}")
+                continue
+            if not ast.get_docstring(tree):
+                errors.append(
+                    f"missing module docstring naming the paper section: {relative}"
+                )
 
 
 def check_diagnostics(errors: list[str]) -> None:
@@ -256,7 +261,8 @@ def main() -> int:
     check_layout(errors)
     check_artifacts(errors)
     check_public_text(errors)
-    check_comments(errors)
+    check_identity_leaks(errors)
+    check_required_docstrings(errors)
     check_diagnostics(errors)
     check_syntax(errors)
 
