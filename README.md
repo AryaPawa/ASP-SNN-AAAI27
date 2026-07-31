@@ -10,7 +10,7 @@ are not included.
 
 | Folder | Task | Primary entry point |
 | --- | --- | --- |
-| `experiments/modelnet` | ModelNet10 / ModelNet40 point-cloud classification | `experiments/run.py` |
+| `experiments/modelnet` | ModelNet10 / ModelNet40 point-cloud classification | `runners/run.py` |
 | `experiments/shapenetpart` | ShapeNetPart point-cloud part segmentation | `train_shapenet.py` |
 | `experiments/s3dis` | S3DIS indoor semantic segmentation | `train_s3dis.py` |
 | `experiments/foveated_imagenet100` | Foveated ImageNet-100 classification | `train_imagenet_foveater.py` |

@@ -11,7 +11,7 @@ utilities.
   small synthetic sanity-check dataset.
 - `configs/ablations/` — A1–A5 ablation overrides.
 - `configs/strengthening/` — additional point-cloud stress-test overrides.
-- `experiments/run.py` — combined training/evaluation runner.
+- `runners/run.py` — combined training/evaluation runner.
 
 ## Data layout
 
@@ -44,7 +44,7 @@ python tests/test_suite.py
 Run a short synthetic smoke experiment before a dataset-backed run:
 
 ```bash
-python -m experiments.run \
+python -m runners.run \
   --base configs/base/synthetic.yaml \
   --exp configs/ablations/A1_theta.yaml \
   --seeds 0 --epochs 1
@@ -53,7 +53,7 @@ python -m experiments.run \
 Train a ModelNet40 configuration:
 
 ```bash
-python -m experiments.run \
+python -m runners.run \
   --base configs/base/modelnet40.yaml \
   --exp configs/ablations/A1_theta.yaml \
   --seeds 0
@@ -86,8 +86,8 @@ its output is labelled untrained and is not a result.
 
 ## Evaluation
 
-`experiments/run.py` evaluates after the configured interval and writes a JSON
-summary per seed.  `experiments/aggregate.py` can combine those summaries once
+`runners/run.py` evaluates after the configured interval and writes a JSON
+summary per seed.  `runners/aggregate.py` can combine those summaries once
 all intended seeds have completed.
 
 See `../../docs/PAPER_CODE_CROSSCHECK.md` before treating a default
