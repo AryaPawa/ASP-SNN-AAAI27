@@ -42,9 +42,8 @@ def summarize(model, ev, cfg, thetas):
     other = "last" if readout == "mean_prefix" else "mean_prefix"
     rows_other = M.theta_sweep(logits, margins, labels, thetas, other)
     for r in rows:
-        r.update(M.energy_proxy_pj(r["avg_slices"], cfg.get("points_per_slice", 64),
-                                   cfg.get("enc_hidden", 64), cfg["d_model"],
-                                   cfg["k_slices"], cfg["d_ssp"]))
+        # T12: the old per-row energy proxy was removed (wrong units/rule).
+        # Energy is now reported by report_energy.py via common/energy.py.
         C = cfg["num_classes"]
         r["risk_bound_thm1"] = (C - 1) * (1 - r["theta"]) / C
         r["bound_satisfied"] = r["risk_exited"] <= r["risk_bound_thm1"] + 1e-9

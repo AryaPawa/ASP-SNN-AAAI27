@@ -4,8 +4,6 @@ import math
 
 import torch
 
-E_AC_PJ, E_MAC_PJ = 2.3e-3, 8.4e-3
-
 
 def exits_from_margins(margins: torch.Tensor, theta: float) -> torch.Tensor:
     B, T = margins.shape
@@ -112,19 +110,10 @@ def risk_coverage(margins_final: torch.Tensor, correct: torch.Tensor) -> dict:
             "coverage": coverage.tolist(), "risk": cum_risk.tolist()}
 
 
-def energy_proxy_pj(avg_steps: float, points_per_slice: int, enc_hidden: int,
-                    d_model: int, k_slices: int, d_ssp: int,
-                    firing_rate: float = 0.15) -> dict:
-
-    enc_ops = points_per_slice * (3 * enc_hidden + enc_hidden * d_model)
-    head_ops = d_model * d_model
-    per_step_ac = (enc_ops + head_ops) * firing_rate
-    ssp_ac = k_slices * d_ssp
-    e = avg_steps * (per_step_ac + ssp_ac) * E_AC_PJ
-    e_fixed = k_slices * per_step_ac * E_AC_PJ
-    return {"energy_pj": e, "energy_fixed_order_pj": e_fixed,
-            "energy_ratio": e / max(e_fixed, 1e-9),
-            "ssp_overhead_frac": (avg_steps * ssp_ac) / max(avg_steps * (per_step_ac + ssp_ac), 1e-9)}
+# T12: energy_proxy_pj was removed. It used wrong units/constants
+# (E_AC=2.3e-3, E_MAC=8.4e-3) and priced everything at E_AC, violating the
+# binary-input rule. Energy accounting now lives in experiments/common/energy.py
+# and is reported by experiments/modelnet/report_energy.py (Table S2).
 
 
 def kendall_tau(a: list[float], b: list[float]) -> float:

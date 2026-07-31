@@ -1,5 +1,18 @@
-E_MAC = 4.6e-12
-E_AC  = 0.9e-12
+import os
+import sys
+
+# T12: single source of truth for the Horowitz constants. Import from the shared
+# module (experiments/common/energy.py); fall back to the literals if the common
+# package is not importable when running standalone.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))) + os.sep + "experiments")
+try:
+    from common.energy import E_AC_PJ, E_MAC_PJ
+    E_MAC = E_MAC_PJ * 1e-12
+    E_AC = E_AC_PJ * 1e-12
+except Exception:  # pragma: no cover - standalone fallback
+    E_MAC = 4.6e-12
+    E_AC = 0.9e-12
 
 
 def estimate_flops(cfg) -> dict:
