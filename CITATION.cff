@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: >-
+  This repository accompanies an anonymous AAAI-27 submission. Author and
+  institution fields are intentionally withheld for double-blind review and
+  will be completed at camera-ready.
+title: "ASP-SNN: Anonymous Reproducibility Archive"
+abstract: >-
+  Source code, configurations, and diagnostic artifacts for the ASP-SNN
+  experiments (ModelNet, ShapeNetPart, S3DIS, and foveated ImageNet-100).
+type: software
+authors:
+  - name: "Anonymous"
+version: "0.0.0-anon"
+date-released: "2026-07-31"
+license: MIT
