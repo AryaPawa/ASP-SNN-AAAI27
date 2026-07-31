@@ -31,6 +31,9 @@ class ASPConfig:
     sg_slope: float = 4.0
     theta: float = 0.7
     theta_entropy: float | None = None
+    # T11: readout at the stopping time -- "mean_prefix" averages logits up to
+    # T_theta (paper default), "last" reads the single stopping step (legacy).
+    exit_readout: str = "mean_prefix"
 
     conv_stage_channels: list = field(default_factory=lambda: [48, 96, 128, 128])
 
@@ -223,6 +226,15 @@ class ASPModel(nn.Module):
 
             spikes = self.head(h_t)
             logits = self.readout(spikes)
+            # T11: maintain a running prefix mean so the exit readout can be the
+            # average of logits up to the stopping time (paper default).
+            if t == 0:
+                logit_cumsum = logits
+            else:
+                logit_cumsum = logit_cumsum + logits
+            prefix_mean = logit_cumsum / (t + 1)
+            readout_logits = (prefix_mean if self.cfg.exit_readout == "mean_prefix"
+                              else logits)
             margin, entropy = self._margin_entropy(logits)
             ok = margin > theta
             if self.cfg.theta_entropy is not None:
@@ -230,7 +242,7 @@ class ASPModel(nn.Module):
                 ok = ok & (entropy < math.log(self.cfg.num_classes) * self.cfg.theta_entropy)
             newly = ok & (exit_step == T)
             exit_step[newly] = t + 1
-            exit_logits[newly] = logits[newly]
+            exit_logits[newly] = readout_logits[newly]
             logits_all.append(logits)
             margins_all.append(margin)
             sels.append(sel_idx)
@@ -245,7 +257,11 @@ class ASPModel(nn.Module):
 
         never = exit_step == T
         if len(logits_all) > 0:
-            exit_logits[never] = logits_all[-1][never]
+            if self.cfg.exit_readout == "mean_prefix":
+                full_mean = torch.stack(logits_all, 1).mean(dim=1)
+                exit_logits[never] = full_mean[never]
+            else:
+                exit_logits[never] = logits_all[-1][never]
 
         out = {"logits": torch.stack(logits_all, 1),
                "margins": torch.stack(margins_all, 1),

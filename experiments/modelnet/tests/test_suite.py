@@ -95,6 +95,21 @@ es = M.exits_from_margins(inf["margins"], th)
 pr = M.exit_predictions(inf["logits"], es)
 check("exit preds derivable from trajectories", pr.shape == (4,))
 
+# T11: mean_prefix vs last readout. Sample exiting at t=1 uses only step 0, so
+# the two agree; a sample exiting at t>1 averages earlier steps, so they differ.
+logits_r = torch.tensor([[[10.0, 0.0], [0.0, 3.0], [0.0, 0.0]],
+                         [[10.0, 0.0], [0.0, 3.0], [0.0, 0.0]]])
+exit_at1 = torch.tensor([1, 1])
+exit_at2 = torch.tensor([2, 2])
+p_last1 = M.exit_predictions(logits_r, exit_at1, "last")
+p_mean1 = M.exit_predictions(logits_r, exit_at1, "mean_prefix")
+check("readouts agree when exiting at t=1", torch.equal(p_last1, p_mean1))
+p_last2 = M.exit_predictions(logits_r, exit_at2, "last")
+p_mean2 = M.exit_predictions(logits_r, exit_at2, "mean_prefix")
+check("readouts differ when exiting at t=2",
+      not torch.equal(p_last2, p_mean2),
+      f"last={p_last2.tolist()} mean={p_mean2.tolist()}")
+
 from asp.datasets import (build_dataset, stratified_calib_split,
                           CALIB_FRAC_DEFAULT, CALIB_SEED_DEFAULT)
 calib_labels = [c for c in range(8) for _ in range(50)]

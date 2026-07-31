@@ -15,20 +15,39 @@ def exits_from_margins(margins: torch.Tensor, theta: float) -> torch.Tensor:
     return first.long()
 
 
-def exit_predictions(logits: torch.Tensor, exit_step: torch.Tensor) -> torch.Tensor:
-    idx = (exit_step - 1).clamp(min=0)
-    sel = torch.gather(logits, 1, idx.view(-1, 1, 1).expand(-1, 1, logits.shape[-1]))
-    return sel.squeeze(1).argmax(-1)
+def prefix_readout(logits: torch.Tensor, upto, readout: str = "mean_prefix"):
+    # T11: the main paper defines the output as the average of logits up to the
+    # stopping time T_theta -- "the output averages logits up to T_theta". This
+    # returns the effective logits under either readout. `upto` is a 1-based
+    # count: an int (anytime step k) or a per-sample long tensor (exit step).
+    B, T, C = logits.shape
+    if isinstance(upto, int):
+        if readout == "last":
+            return logits[:, upto - 1]
+        return logits[:, :upto].mean(dim=1)
+    idx = (upto - 1).clamp(min=0)
+    if readout == "last":
+        sel = torch.gather(logits, 1, idx.view(-1, 1, 1).expand(-1, 1, C))
+        return sel.squeeze(1)
+    csum = logits.cumsum(dim=1)
+    summed = torch.gather(csum, 1, idx.view(-1, 1, 1).expand(-1, 1, C)).squeeze(1)
+    counts = (idx + 1).to(logits.dtype).unsqueeze(-1)
+    return summed / counts
+
+
+def exit_predictions(logits: torch.Tensor, exit_step: torch.Tensor,
+                     readout: str = "mean_prefix") -> torch.Tensor:
+    return prefix_readout(logits, exit_step, readout).argmax(-1)
 
 
 def theta_sweep(logits: torch.Tensor, margins: torch.Tensor, labels: torch.Tensor,
-                thetas: list[float]) -> list[dict]:
+                thetas: list[float], readout: str = "mean_prefix") -> list[dict]:
 
     rows = []
     T = margins.shape[1]
     for th in thetas:
         es = exits_from_margins(margins, th)
-        preds = exit_predictions(logits, es)
+        preds = exit_predictions(logits, es, readout)
         acc = (preds == labels).float().mean().item()
         exited = es < T
         risk_exited = ((preds != labels) & exited).float().sum().item() / max(exited.sum().item(), 1)
