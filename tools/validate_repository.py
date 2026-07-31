@@ -178,6 +178,25 @@ def check_required_docstrings(errors: list[str]) -> None:
                 )
 
 
+def check_cluster_runs(errors: list[str]) -> None:
+    # T25b: every directory that holds a retrieved cluster run must carry a
+    # PROVENANCE.txt so no landed artifact is ambiguous about its origin. The
+    # root itself is a scaffold (README only) and is exempt; any subdirectory
+    # with files must have the provenance stamp.
+    base = ROOT / "artifacts" / "cluster_runs"
+    if not base.is_dir():
+        return
+    for directory in base.rglob("*"):
+        if not directory.is_dir():
+            continue
+        if any(part in IGNORED_DIR_NAMES for part in directory.parts):
+            continue
+        has_files = any(child.is_file() for child in directory.iterdir())
+        if has_files and not (directory / "PROVENANCE.txt").is_file():
+            relative = _relative_posix(directory)
+            errors.append(f"cluster run without PROVENANCE.txt: {relative}")
+
+
 def check_diagnostics(errors: list[str]) -> None:
     for dataset, expected in EXPECTED_DIAGNOSTIC_COUNTS.items():
         weight_root = ROOT / DIAGNOSTIC_WEIGHT_ROOT / dataset
@@ -263,6 +282,7 @@ def main() -> int:
     check_public_text(errors)
     check_identity_leaks(errors)
     check_required_docstrings(errors)
+    check_cluster_runs(errors)
     check_diagnostics(errors)
     check_syntax(errors)
 
