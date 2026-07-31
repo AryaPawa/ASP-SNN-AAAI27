@@ -20,10 +20,14 @@ model = ASPModel(cfg)
 pts = torch.randn(4, 128, 3)
 slices, desc, anchors = slice_point_cloud(pts, 16, 16)
 
-check("slice shapes", slices.shape == (4, 16, 16, 3) and desc.shape == (4, 16, 6))
-check("descriptor count sums to 1", torch.allclose(desc[..., 5].sum(-1),
-                                                   torch.ones(4), atol=1e-5))
-check("desc has 6 named components", len(DESC_COMPONENTS) == 6)
+# T2: paper Eq. (3) descriptor is 8-D = centroid(3) + variance(3) + max_radial(1)
+# + centroid_norm(1).
+check("slice shapes", slices.shape == (4, 16, 16, 3) and desc.shape == (4, 16, 8))
+check("desc has 8 named components (Eq. 3)", len(DESC_COMPONENTS) == 8)
+check("variance channels non-negative", bool((desc[..., 3:6] >= -1e-6).all()))
+check("max_radial channel non-negative", bool((desc[..., 6] >= -1e-6).all()))
+check("centroid_norm equals ||centroid||",
+      torch.allclose(desc[..., 7], desc[..., 0:3].norm(dim=-1), atol=1e-5))
 
 out = model.forward_train(slices, desc, anchors, tau_gumbel=1.0)
 loss = out["logits"].sum()

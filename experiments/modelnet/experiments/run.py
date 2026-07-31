@@ -65,7 +65,8 @@ def forced_start_eval(model, loader, device, force_steps: int, theta: float):
         regions, desc, labels = regions.to(device), desc.to(device), labels.to(device)
         anchors = anchors.to(device) if anchors is not None else None
         from asp.geometry import mask_descriptor
-        d = mask_descriptor(desc, model.cfg.drop_desc)
+        d = mask_descriptor(desc, model.cfg.drop_desc,
+                            getattr(model, "_desc_components", None))
         B, K = regions.shape[0], model.cfg.k_slices
         model.head.reset_state(B, device); model.readout.reset_state(B, device)
         feats = model.encoder(regions, anchors)

@@ -34,6 +34,31 @@ path, configuration, data adapter, and result artifacts are therefore not part
 of this archive.  Other non-manuscript benchmark families are similarly
 excluded.
 
+## Flag-gated alignment changes (implementation plan)
+
+The following behaviours are now paper-faithful by default, with the legacy
+behaviour kept behind a flag so the 50 bundled seed-0 diagnostic checkpoints
+still load and reproduce. The diagnostic base configs
+(`artifacts/source_diagnostics/configs/`) pin the legacy flags.
+
+| Aspect | Paper default | Legacy flag (diagnostics) | Task |
+| --- | --- | --- | --- |
+| Slice-Selection scorer | `score_form: tanh` — `q = w^T tanh(W_u b + W_g g)` (supp. B.2) | `score_form: dot` | T1 |
+| Geometry descriptor | `geo_dim: 8` — Eq. (3) `[centroid; variance; max_radial; centroid_norm]` | `geo_dim: 6` (`[centroid; dist; spread; count]`) | T2 |
+| Exit readout | `exit_readout: mean_prefix` — average logits up to `T_theta` | `exit_readout: last` | T11 |
+| Calibration | `theta` certified on a held-out calib split (Theorem 2) | n/a (diagnostics are load-only) | T9/T10 |
+
+Descriptor channel semantics (Eq. 3, 8-D): index 0–2 centroid, 3–5 per-axis
+variance, **index 6 max radial extent**, index 7 centroid distance from origin.
+S3DIS (`s3dis/models/asp_segmentor.py`) sorts chunks by `geo[:, :, 6]`, i.e. by
+max radial extent, which remains meaningful under this layout. S3DIS and
+ShapeNetPart slicing (`compute_geo_torch`) already emit this exact 8-D layout;
+only ModelNet was previously 6-D and is now aligned.
+
+For `policy: geometry_only`, the paper's §J.3 calls this `W_u = 0`; a literal
+`W_u = 0` makes every score identical and the argmax degenerate, so the learned
+`static_key` is the meaningful realisation of that ablation (see `ssp.py`).
+
 ## Configuration references
 
 - ModelNet: `experiments/modelnet/configs/`

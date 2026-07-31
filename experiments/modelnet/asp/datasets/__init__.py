@@ -43,19 +43,22 @@ def stratified_calib_split(labels, calib_frac, calib_seed):
 def _build_raw(name: str, split: str, cfg: dict, augment=None):
     root = cfg.get("data_root", "./data")
     corr, sev = cfg.get("_corruption_fn"), cfg.get("_severity", 0)
+    geo_dim = int(cfg.get("geo_dim", 8))
     if name == "synthetic":
         return SyntheticPointDataset(
             n_per_class=cfg.get("n_per_class", 120 if split == "train" else 30),
             n_points=cfg.get("n_points", 256), k_slices=cfg.get("k_slices", 16),
             points_per_slice=cfg.get("points_per_slice", 32),
-            seed=0 if split == "train" else 1, corruption=corr, severity=sev)
+            seed=0 if split == "train" else 1, corruption=corr, severity=sev,
+            geo_dim=geo_dim)
     if name in {"modelnet40", "modelnet10"}:
         from .modelnet import ModelNetDataset
         variant = 10 if name == "modelnet10" else 40
         return ModelNetDataset(root, variant, split,
                                cfg.get("n_points", 1024), cfg.get("k_slices", 16),
                                cfg.get("points_per_slice", 128),
-                               augment=augment, corruption=corr, severity=sev)
+                               augment=augment, corruption=corr, severity=sev,
+                               geo_dim=geo_dim)
     raise ValueError(f"unknown dataset {name}")
 
 

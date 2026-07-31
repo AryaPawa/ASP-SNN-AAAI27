@@ -7,7 +7,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .backbone import PatchSliceEncoder, PointSliceEncoder
-from .geometry import DESC_DIM, mask_descriptor
+from .geometry import DESC_DIM, mask_descriptor, descriptor_components
 from .lif import LIFCell, LeakyReadout
 from .ssp import SSP
 
@@ -29,6 +29,9 @@ class ASPConfig:
     # legacy form kept for the bundled seed-0 diagnostic checkpoints.
     score_form: str = "tanh"
     drop_desc: list = field(default_factory=list)
+    # T2: geometry descriptor dimension. 8 = paper Eq. (3) (default); 6 = legacy
+    # descriptor kept for the bundled seed-0 diagnostic checkpoints.
+    geo_dim: int = 8
     tau_mem: float = 2.0
     v_th: float = 1.0
     sg_slope: float = 4.0
@@ -128,8 +131,9 @@ class ASPModel(nn.Module):
             )
 
         self.readout = LeakyReadout(cfg.d_model, cfg.num_classes, cfg.tau_mem)
-        self.ssp = SSP(cfg.d_model, DESC_DIM, cfg.d_ssp, cfg.ssp_rank,
+        self.ssp = SSP(cfg.d_model, cfg.geo_dim, cfg.d_ssp, cfg.ssp_rank,
                        cfg.policy, cfg.use_mask, cfg.score_form)
+        self._desc_components = descriptor_components(cfg.geo_dim)
 
     def ssp_param_count(self) -> int:
         return self.ssp.param_count()
@@ -138,7 +142,7 @@ class ASPModel(nn.Module):
         return sum(p.numel() for p in self.parameters())
 
     def _prep(self, regions, desc):
-        desc = mask_descriptor(desc, self.cfg.drop_desc)
+        desc = mask_descriptor(desc, self.cfg.drop_desc, self._desc_components)
         B = regions.shape[0]
         self.head.reset_state(B, regions.device)
         self.readout.reset_state(B, regions.device)

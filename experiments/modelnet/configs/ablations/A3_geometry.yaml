@@ -2,12 +2,12 @@ experiment: A3_geometry
 type: standard
 eval_thetas: [0.7]
 sweep:
-  - {name: full,        drop_desc: []}
-  - {name: no_centroid, drop_desc: [cx, cy, cz]}
-  - {name: no_cx,       drop_desc: [cx]}
-  - {name: no_cy,       drop_desc: [cy]}
-  - {name: no_cz,       drop_desc: [cz]}
-  - {name: no_dist,     drop_desc: [dist]}
-  - {name: no_spread,   drop_desc: [spread]}
-  - {name: no_count,    drop_desc: [count]}
-  - {name: only_spread, drop_desc: [cx, cy, cz, dist, count]}
+  - {name: full,             drop_desc: []}
+  - {name: no_centroid,      drop_desc: [cx, cy, cz]}
+  - {name: no_cx,            drop_desc: [cx]}
+  - {name: no_cy,            drop_desc: [cy]}
+  - {name: no_cz,            drop_desc: [cz]}
+  - {name: no_variance,      drop_desc: [var_x, var_y, var_z]}
+  - {name: no_max_radial,    drop_desc: [max_radial]}
+  - {name: no_centroid_norm, drop_desc: [centroid_norm]}
+  - {name: only_variance,    drop_desc: [cx, cy, cz, max_radial, centroid_norm]}

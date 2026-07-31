@@ -12,7 +12,8 @@ class ModelNetDataset(Dataset):
     def __init__(self, root: str, variant: int = 40, split: str = "train",
                  n_points: int = 1024, k_slices: int = 16,
                  points_per_slice: int = 128, augment: bool = None,
-                 corruption=None, severity: int = 0, cache: bool = True):
+                 corruption=None, severity: int = 0, cache: bool = True,
+                 geo_dim: int = 8):
         base = os.path.join(root, "modelnet40_normal_resampled")
         if not os.path.isdir(base):
             raise FileNotFoundError(
@@ -30,6 +31,7 @@ class ModelNetDataset(Dataset):
         self.n_points, self.k, self.p = n_points, k_slices, points_per_slice
         self.augment = (split == "train") if augment is None else augment
         self.corruption, self.severity = corruption, severity
+        self.geo_dim = geo_dim
         self._cache = {} if cache else None
 
     def __len__(self):
@@ -61,5 +63,6 @@ class ModelNetDataset(Dataset):
         if self.corruption is not None and self.severity > 0:
             pts = self.corruption(pts, self.severity, g)
             pts = normalize_cloud(pts.unsqueeze(0)).squeeze(0)
-        slices, desc, anchors = slice_point_cloud(pts.unsqueeze(0), self.k, self.p)
+        slices, desc, anchors = slice_point_cloud(pts.unsqueeze(0), self.k,
+                                                  self.p, geo_dim=self.geo_dim)
         return slices.squeeze(0), desc.squeeze(0), anchors.squeeze(0), self.labels[i]
