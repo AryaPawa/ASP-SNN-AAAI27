@@ -45,8 +45,13 @@ def summarize(model, ev, cfg, thetas):
         # T12: the old per-row energy proxy was removed (wrong units/rule).
         # Energy is now reported by report_energy.py via common/energy.py.
         C = cfg["num_classes"]
-        r["risk_bound_thm1"] = (C - 1) * (1 - r["theta"]) / C
-        r["bound_satisfied"] = r["risk_exited"] <= r["risk_bound_thm1"] + 1e-9
+        # T29: this is Lemma S3 (the top-mass identity) rearranged, NOT
+        # Theorem 2. Lemma S3 is deterministic, references no label, and is
+        # explicitly "not a bound on error". The real certificate is the
+        # split-conformal UCB written to calibration.json (T9). The old field
+        # was named risk_bound_thm1 with a bound_satisfied flag; both are
+        # removed to avoid implying an error bound.
+        r["lemma_s3_top_mass_identity"] = (C - 1) * (1 - r["theta"]) / C
     return {"acc_full_T": ev["acc_full_T"], "readout": readout,
             "theta_rows": rows, f"theta_rows_{other}": rows_other,
             "revisit": ev["revisit"], "drift": ev["drift"], "ece": ev["ece"],

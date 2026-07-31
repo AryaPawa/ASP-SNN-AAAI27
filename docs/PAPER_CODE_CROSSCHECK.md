@@ -65,6 +65,15 @@ max radial extent, which remains meaningful under this layout. S3DIS and
 ShapeNetPart slicing (`compute_geo_torch`) already emit this exact 8-D layout;
 only ModelNet was previously 6-D and is now aligned.
 
+**Field rename (T29):** the per-theta field `risk_bound_thm1` (and its
+`bound_satisfied` flag) was renamed to `lemma_s3_top_mass_identity` and the flag
+dropped. That quantity is Lemma S3 rearranged (a deterministic top-mass
+identity, explicitly *not* an error bound), not Theorem 2. The real error
+certificate is the split-conformal UCB in `calibration.json` (T9). The **bundled
+diagnostic result JSONs** under `artifacts/source_diagnostics/results/` predate
+this rename and still carry the old `risk_bound_thm1` key; they are preserved
+as-emitted and not rewritten.
+
 For `policy: geometry_only`, the paper's §J.3 calls this `W_u = 0`; a literal
 `W_u = 0` makes every score identical and the argmax degenerate, so the learned
 `static_key` is the meaningful realisation of that ablation (see `ssp.py`).
