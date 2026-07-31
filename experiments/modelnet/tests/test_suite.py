@@ -95,5 +95,27 @@ es = M.exits_from_margins(inf["margins"], th)
 pr = M.exit_predictions(inf["logits"], es)
 check("exit preds derivable from trajectories", pr.shape == (4,))
 
+from asp.datasets import (build_dataset, stratified_calib_split,
+                          CALIB_FRAC_DEFAULT, CALIB_SEED_DEFAULT)
+calib_labels = [c for c in range(8) for _ in range(50)]
+c_idx, t_idx = stratified_calib_split(calib_labels, CALIB_FRAC_DEFAULT,
+                                      CALIB_SEED_DEFAULT)
+check("calib/train disjoint", set(c_idx).isdisjoint(set(t_idx)))
+check("calib/train partition full",
+      sorted(c_idx + t_idx) == list(range(len(calib_labels))))
+check("calib is stratified over classes",
+      {calib_labels[i] for i in c_idx} == set(range(8)))
+scfg = {"n_per_class": 20, "n_points": 128, "k_slices": 16,
+        "points_per_slice": 16}
+calib_ds = build_dataset("synthetic", "calib", dict(scfg))
+train_ds = build_dataset("synthetic", "train", dict(scfg))
+test_ds = build_dataset("synthetic", "test", dict(scfg))
+check("calib subset held out from train",
+      len(calib_ds) > 0 and len(train_ds) > 0 and
+      set(calib_ds.indices).isdisjoint(set(train_ds.indices)))
+check("test split is a distinct dataset object",
+      not hasattr(test_ds, "indices") or
+      test_ds is not calib_ds)
+
 print("\n" + ("ALL TESTS PASS" if not FAILED else f"FAILURES: {FAILED}"))
 sys.exit(1 if FAILED else 0)
