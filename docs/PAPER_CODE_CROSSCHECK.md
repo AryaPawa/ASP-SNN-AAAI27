@@ -78,6 +78,19 @@ For `policy: geometry_only`, the paper's §J.3 calls this `W_u = 0`; a literal
 `W_u = 0` makes every score identical and the argmax degenerate, so the learned
 `static_key` is the meaningful realisation of that ablation (see `ssp.py`).
 
+## Undisclosed ShapeNetPart components (T31)
+
+`experiments/shapenetpart/configs/shapenet_seg.yaml` enables four components that
+the main paper does not describe: `use_multiscale` (a fine encoder at 64 slices x
+32 points), `use_boundary_aware` (a boundary head with `bnd_loss_weight: 0.1`),
+`use_soft_fp` (soft farthest-point sampling), and `seg_head_type: spiking`
+(a spiking segmentation head at `seg_head_T: 2`). The main paper describes a
+single-scale chunking. These are not disabled silently: they are flagged in
+`PAPER_EDITS.md` (#5) for the authors to either describe or remove, and a
+paper-faithful variant with all four off is provided as
+`shapenet_seg_disclosed.yaml` (TODO(owner): confirm whether 83.21 inst. mIoU is
+reachable without them).
+
 ## Configuration references
 
 - ModelNet: `experiments/modelnet/configs/`

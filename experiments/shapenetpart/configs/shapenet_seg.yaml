@@ -1,4 +1,8 @@
-
+# T31: this config enables four components NOT described in the paper --
+# use_multiscale (fine encoder), use_boundary_aware, use_soft_fp, and a spiking
+# seg head (seg_head_type: spiking). They are flagged in PAPER_EDITS.md (#5) and
+# documented in docs/PAPER_CODE_CROSSCHECK.md. For the paper-described
+# single-scale configuration with these off, use shapenet_seg_disclosed.yaml.
 dataset: shapenet
 data_dir: data/shapenet_part_seg_hdf5_data
 num_points: 2048
