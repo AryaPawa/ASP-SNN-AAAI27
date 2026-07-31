@@ -29,6 +29,43 @@ check("max_radial channel non-negative", bool((desc[..., 6] >= -1e-6).all()))
 check("centroid_norm equals ||centroid||",
       torch.allclose(desc[..., 7], desc[..., 0:3].norm(dim=-1), atol=1e-5))
 
+# T3: two-level chunk construction.
+from asp.geometry import group_tokens, assign_chunks, slice_point_cloud_hierarchical
+gpts = torch.randn(2, 512, 3)
+groups, centres = group_tokens(gpts, G=128, K=32)
+check("group_tokens shape (B,128,32,3)", groups.shape == (2, 128, 32, 3)
+      and centres.shape == (2, 128, 3))
+mem_1 = assign_chunks(centres, M=4, overlap_factor=1.0)
+per_group_1 = mem_1.sum(dim=1)  # (B, G): chunks each group belongs to
+check("overlap=1.0 -> exactly one chunk per group",
+      bool((per_group_1 == 1).all()), str(per_group_1.max().item()))
+mem_115 = assign_chunks(centres, M=4, overlap_factor=1.15)
+per_group_115 = mem_115.sum(dim=1)
+check("overlap=1.15 -> some groups in two chunks",
+      bool((per_group_115 >= 2).any()) and bool((per_group_115 >= 1).all()))
+hs, hd, ha = slice_point_cloud_hierarchical(gpts, k=4, p=64, G=128, K=32)
+check("hierarchical slice interface", hs.shape == (2, 4, 64, 3)
+      and hd.shape == (2, 4, 8) and ha.shape == (2, 4, 3))
+
+# T4 (Prop. S15): rotating the cloud rotates the centroid channels of the
+# descriptor. FPS/kNN/assignment are index-preserving under rotation and the
+# generator is shared, so the SAME member points are selected and the centroid
+# channels rotate exactly; descriptors are recomputed, never stale.
+th = 0.7
+c, s = math.cos(th), math.sin(th)
+Rz = torch.tensor([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+cloud = torch.randn(1, 256, 3)
+from asp.geometry import slice_point_cloud as _slc
+g1 = torch.Generator().manual_seed(42)
+g2 = torch.Generator().manual_seed(42)
+_, d_a, _ = _slc(cloud, k=4, p=32, geo_dim=8, chunking="hierarchical", generator=g1)
+_, d_b, _ = _slc(cloud @ Rz.t(), k=4, p=32, geo_dim=8, chunking="hierarchical",
+                 generator=g2)
+check("Prop. S15: centroid channels rotate with the cloud",
+      torch.allclose(d_b[..., 0:3], d_a[..., 0:3] @ Rz.t(), atol=1e-4))
+check("Prop. S15: centroid_norm is rotation-invariant",
+      torch.allclose(d_b[..., 7], d_a[..., 7], atol=1e-4))
+
 out = model.forward_train(slices, desc, anchors, tau_gumbel=1.0)
 loss = out["logits"].sum()
 loss.backward()

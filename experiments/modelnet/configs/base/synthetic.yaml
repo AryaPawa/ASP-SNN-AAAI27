@@ -23,3 +23,10 @@ seeds: [0, 1, 2, 3, 4]
 
 # T1: bilinear-tanh scorer is the paper default (supp. B.2).
 score_form: tanh
+
+# T3: two-level chunk construction (supp. B.2). flat = legacy single-level.
+chunking: hierarchical
+n_groups: 128
+points_per_group: 32
+ball_radius: null
+overlap_factor: 1.15

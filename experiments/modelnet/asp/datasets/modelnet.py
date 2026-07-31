@@ -13,7 +13,9 @@ class ModelNetDataset(Dataset):
                  n_points: int = 1024, k_slices: int = 16,
                  points_per_slice: int = 128, augment: bool = None,
                  corruption=None, severity: int = 0, cache: bool = True,
-                 geo_dim: int = 8):
+                 geo_dim: int = 8, chunking: str = "flat", n_groups: int = 128,
+                 points_per_group: int = 32, ball_radius: float = None,
+                 overlap_factor: float = 1.15):
         base = os.path.join(root, "modelnet40_normal_resampled")
         if not os.path.isdir(base):
             raise FileNotFoundError(
@@ -32,6 +34,10 @@ class ModelNetDataset(Dataset):
         self.augment = (split == "train") if augment is None else augment
         self.corruption, self.severity = corruption, severity
         self.geo_dim = geo_dim
+        self.slice_kw = dict(chunking=chunking, n_groups=n_groups,
+                             points_per_group=points_per_group,
+                             ball_radius=ball_radius,
+                             overlap_factor=overlap_factor)
         self._cache = {} if cache else None
 
     def __len__(self):
@@ -63,6 +69,7 @@ class ModelNetDataset(Dataset):
         if self.corruption is not None and self.severity > 0:
             pts = self.corruption(pts, self.severity, g)
             pts = normalize_cloud(pts.unsqueeze(0)).squeeze(0)
-        slices, desc, anchors = slice_point_cloud(pts.unsqueeze(0), self.k,
-                                                  self.p, geo_dim=self.geo_dim)
+        slices, desc, anchors = slice_point_cloud(
+            pts.unsqueeze(0), self.k, self.p, geo_dim=self.geo_dim,
+            generator=g, **self.slice_kw)
         return slices.squeeze(0), desc.squeeze(0), anchors.squeeze(0), self.labels[i]

@@ -46,7 +46,17 @@ still load and reproduce. The diagnostic base configs
 | Slice-Selection scorer | `score_form: tanh` — `q = w^T tanh(W_u b + W_g g)` (supp. B.2) | `score_form: dot` | T1 |
 | Geometry descriptor | `geo_dim: 8` — Eq. (3) `[centroid; variance; max_radial; centroid_norm]` | `geo_dim: 6` (`[centroid; dist; spread; count]`) | T2 |
 | Exit readout | `exit_readout: mean_prefix` — average logits up to `T_theta` | `exit_readout: last` | T11 |
+| Chunking | `chunking: hierarchical` — two-level group→chunk (supp. B.2), `overlap_factor: 1.15` | `chunking: flat` (single-level FPS+kNN) | T3 |
 | Calibration | `theta` certified on a held-out calib split (Theorem 2) | n/a (diagnostics are load-only) | T9/T10 |
+
+Hierarchical chunking (T3/T4) produces the same `(slices, desc, anchors)`
+interface as the flat path, so the model is agnostic to it, and the descriptor
+is recomputed over each chunk's member points after augmentation (Prop. S15).
+**Honest scope note:** the current implementation still encodes all `M` chunks
+each forward pass; the full *lazy* two-level encoding the main paper describes
+("no unselected region is encoded at all") lands with the EdgeConv chunk
+encoder (T6) and the S3DIS `mask_unselected` work (T17e). Until then, selection
+gates the output but not the encoder compute.
 
 Descriptor channel semantics (Eq. 3, 8-D): index 0–2 centroid, 3–5 per-axis
 variance, **index 6 max radial extent**, index 7 centroid distance from origin.

@@ -81,11 +81,17 @@ class SyntheticPointDataset(Dataset):
     def __init__(self, n_per_class: int = 100, n_points: int = 256,
                  k_slices: int = 16, points_per_slice: int = 32,
                  seed: int = 0, corruption=None, severity: int = 0,
-                 geo_dim: int = 8):
+                 geo_dim: int = 8, chunking: str = "flat", n_groups: int = 128,
+                 points_per_group: int = 32, ball_radius: float = None,
+                 overlap_factor: float = 1.15):
         self.rng = torch.Generator().manual_seed(seed)
         self.k, self.p = k_slices, points_per_slice
         self.corruption, self.severity = corruption, severity
         self.geo_dim = geo_dim
+        self.slice_kw = dict(chunking=chunking, n_groups=n_groups,
+                             points_per_group=points_per_group,
+                             ball_radius=ball_radius,
+                             overlap_factor=overlap_factor)
         self.items = []
         for c in range(len(CLASSES)):
             for _ in range(n_per_class):
@@ -101,6 +107,7 @@ class SyntheticPointDataset(Dataset):
         if self.corruption is not None and self.severity > 0:
             pts = self.corruption(pts, self.severity, g)
             pts = normalize_cloud(pts.unsqueeze(0)).squeeze(0)
-        slices, desc, anchors = slice_point_cloud(pts.unsqueeze(0), self.k,
-                                                  self.p, geo_dim=self.geo_dim)
+        slices, desc, anchors = slice_point_cloud(
+            pts.unsqueeze(0), self.k, self.p, geo_dim=self.geo_dim,
+            generator=g, **self.slice_kw)
         return slices.squeeze(0), desc.squeeze(0), anchors.squeeze(0), label

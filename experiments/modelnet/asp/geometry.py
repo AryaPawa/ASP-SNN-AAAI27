@@ -76,9 +76,83 @@ def compute_descriptor(slices: torch.Tensor, points: torch.Tensor,
     return torch.cat([centroid, dist, spread, count], dim=-1)     # (B, M, 6)
 
 
+def group_tokens(points: torch.Tensor, G: int = 128, K: int = 32,
+                 radius: float | None = None):
+    # T3 Level 1 (main-paper problem formulation): FPS picks G group centres; a
+    # ball query of `radius` collects K points about each, falling back to kNN
+    # when fewer than K fall inside the ball (standard PointNet++ practice).
+    # Returns (groups[B,G,K,3], centres[B,G,3]).
+    B, N, _ = points.shape
+    G = min(G, N)
+    c_idx = farthest_point_sampling(points, G)
+    centres = torch.gather(points, 1, c_idx.unsqueeze(-1).expand(-1, -1, 3))
+    d = torch.cdist(centres, points)                       # (B, G, N)
+    if radius is not None:
+        # In-ball points sort first; the +offset demotes out-of-ball points so
+        # topk fills from the ball first and only then falls back to kNN.
+        d = d + (d > radius).to(d.dtype) * 1e6
+    knn_idx = d.topk(K, dim=-1, largest=False).indices     # (B, G, K)
+    flat = knn_idx.reshape(B, G * K)
+    groups = torch.gather(points, 1, flat.unsqueeze(-1).expand(-1, -1, 3))
+    return groups.reshape(B, G, K, 3), centres
+
+
+def assign_chunks(centres: torch.Tensor, M: int = 4,
+                  overlap_factor: float = 1.15) -> torch.Tensor:
+    # T3 Level 2 (supp. B.2): FPS on the G group centres picks M chunk seeds;
+    # every group token goes to its nearest seed (ties -> lower index); a token
+    # whose 2nd-nearest seed is within `overlap_factor` x its nearest distance is
+    # additionally assigned to that chunk, so chunks may overlap. Returns a
+    # boolean membership matrix [B, M, G].
+    B, G, _ = centres.shape
+    M = min(M, G)
+    seed_idx = farthest_point_sampling(centres, M)
+    seeds = torch.gather(centres, 1, seed_idx.unsqueeze(-1).expand(-1, -1, 3))
+    d = torch.cdist(centres, seeds)                        # (B, G, M)
+    nearest = d.min(dim=-1, keepdim=True).values           # (B, G, 1)
+    member = d <= (overlap_factor * nearest + 1e-9)        # (B, G, M)
+    return member.transpose(1, 2).contiguous()             # (B, M, G)
+
+
+def slice_point_cloud_hierarchical(points: torch.Tensor, k: int = 4,
+                                   p: int = 128, G: int = 128, K: int = 32,
+                                   radius: float | None = None,
+                                   overlap_factor: float = 1.15,
+                                   version: str = "eq3", generator=None):
+    # Two-level construction: group tokens -> chunks. The chunk point set is
+    # sampled from the member groups' points (so overlapping groups feed both
+    # chunks), keeping the standard (slices, desc, anchors) interface so the
+    # model is agnostic to the chunking scheme.
+    B, N, _ = points.shape
+    groups, centres = group_tokens(points, G, K, radius)   # (B,G,K,3),(B,G,3)
+    G = centres.shape[1]
+    membership = assign_chunks(centres, k, overlap_factor)  # (B, M, G)
+    M = membership.shape[1]
+    gp = groups.reshape(B, G * K, 3)
+    mem_pts = membership.unsqueeze(-1).expand(B, M, G, K).reshape(B, M, G * K)
+    w = mem_pts.reshape(B * M, G * K).to(points.dtype).clamp_min(1e-9)
+    idx = torch.multinomial(w, p, replacement=True,
+                            generator=generator).reshape(B, M, p)
+    slices = torch.gather(gp.unsqueeze(1).expand(B, M, G * K, 3), 2,
+                          idx.unsqueeze(-1).expand(B, M, p, 3))   # (B, M, p, 3)
+    mem = membership.to(points.dtype)                      # (B, M, G)
+    cnt = mem.sum(-1, keepdim=True).clamp_min(1.0)
+    anchors = torch.bmm(mem, centres) / cnt                # (B, M, 3)
+    desc = compute_descriptor(slices, points, anchors, version)
+    return slices, desc, anchors
+
+
 def slice_point_cloud(points: torch.Tensor, k: int = 16, p: int = 64,
-                      desc_version: str = "eq3", geo_dim: int | None = None):
+                      desc_version: str = "eq3", geo_dim: int | None = None,
+                      chunking: str = "flat", n_groups: int = 128,
+                      points_per_group: int = 32, ball_radius: float | None = None,
+                      overlap_factor: float = 1.15, generator=None):
     version = _descriptor_version(desc_version, geo_dim)
+    if chunking == "hierarchical":
+        return slice_point_cloud_hierarchical(
+            points, k, p, n_groups, points_per_group, ball_radius,
+            overlap_factor, version, generator)
+    # Flat (legacy): FPS anchors on the raw points, kNN group per anchor.
     a_idx = farthest_point_sampling(points, k)
     anchors_xyz = torch.gather(points, 1, a_idx.unsqueeze(-1).expand(-1, -1, 3))
     slices = knn_group(points, anchors_xyz, p)
