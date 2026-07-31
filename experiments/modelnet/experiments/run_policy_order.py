@@ -14,6 +14,7 @@ from asp.model import ASPConfig, ASPModel
 from asp.train import train_model
 from asp import anytime as AT
 from asp.metrics import welch_ttest, ci95
+from asp.calibrate import build_calib_loader, calibrate_theta_on_calib
 from asp.oracle import collect_oracle, collect_with_policy
 
 
@@ -21,9 +22,12 @@ from asp.oracle import collect_oracle, collect_with_policy
 # judged with an appropriate statistical test. These helpers turn the raw
 # per-seed / per-sample outputs into p-values and confidence intervals so the
 # learned-vs-random and learned-vs-fps gaps carry a test, not just a mean.
-def per_sample_correct(raw: dict, k: int) -> np.ndarray:
-    # Per-sample 0/1 correctness at anytime step k, aligned by test index.
-    preds = raw["logits"][:, k - 1].argmax(-1)
+def per_sample_correct(raw: dict, k: int,
+                       readout: str = "mean_prefix") -> np.ndarray:
+    # Per-sample 0/1 correctness at anytime budget k, under the same readout the
+    # model deploys (T11): mean of logits up to k, or the single k-th step.
+    from asp.metrics import prefix_readout
+    preds = prefix_readout(raw["logits"], int(k), readout).argmax(-1)
     return (preds == raw["labels"]).detach().cpu().numpy().astype(np.float64)
 
 
@@ -87,6 +91,7 @@ def main():
     seeds = a.seeds if a.seeds is not None else base.get("seeds", [0, 1, 2])
     ks = exp.get("anytime_ks", [1, 2, 3, 4, 6, 8, 12, 16])
     thetas = exp.get("eval_thetas", [0.2, 0.3, 0.4, 0.5])
+    readout = base.get("exit_readout", "mean_prefix")  # T11 paper default
     dev = a.device
     out_dir = os.path.join(a.out, exp["experiment"], base["dataset"])
     os.makedirs(out_dir, exist_ok=True)
@@ -98,6 +103,7 @@ def main():
     # seeds, so a paired bootstrap over test samples is available.
     SIG_RULES = ["learned", "random", "fps_order"]
     psc = {r: {k: [] for k in ks} for r in SIG_RULES}
+    theta_hats = []  # T9: calibrated exit threshold per seed
 
     for seed in seeds:
         print(f"\n########## seed {seed} ##########", flush=True)
@@ -107,6 +113,13 @@ def main():
         m_learned = train_one(base, "ssp",    tr, te, dev)
         m_random  = train_one(base, "random", tr, te, dev)
         m_fps     = train_one(base, "fixed",  tr, te, dev)
+
+        # T9: certify theta for the learned policy on the held-out calibration
+        # split (never from YAML, never on test). One calibration.json per seed.
+        theta_hat, _ = calibrate_theta_on_calib(
+            m_learned, build_calib_loader(base), dev, base, out_dir=out_dir,
+            filename=f"seed{seed}_calibration.json")
+        theta_hats.append(theta_hat)
 
         raws = {
             "learned":   collect(m_learned, te, dev),
@@ -119,12 +132,12 @@ def main():
         }
 
         for rule, raw in raws.items():
-            s = AT.summarize_rule(raw, thetas, ks)
+            s = AT.summarize_rule(raw, thetas, ks, readout)
             s.update({"rule": rule, "seed": seed})
             bucket[rule].append(s)
             if rule in psc:
                 for k in ks:
-                    psc[rule][k].append(per_sample_correct(raw, k))
+                    psc[rule][k].append(per_sample_correct(raw, k, readout))
             row = {"experiment": exp["experiment"], "dataset": base["dataset"],
                    "rule": rule, "seed": seed, "acc_full_K": s["acc_full_K"]}
             row.update({f"acc@{k}": s["anytime"][k] for k in ks})
@@ -193,6 +206,12 @@ def main():
         "  Caveat (supp. §I): with n=3 seeds a standard-deviation estimate "
         "carries ~40% relative error; treat the Welch p-values as indicative "
         "and prefer --test bootstrap for a per-sample-powered comparison.")
+    valid_theta = [t for t in theta_hats if t is not None]
+    if valid_theta:
+        sig_lines.append(
+            f"  Calibrated theta_hat (T9, per seed): {valid_theta}  "
+            f"(alpha*={base.get('alpha_star', 0.05)}, "
+            f"delta={base.get('delta', 0.05)}); see seed*_calibration.json")
     if sig_rows:
         sig_keys = list(sig_rows[0].keys())
         with open(os.path.join(out_dir, "significance.csv"), "w", newline="",

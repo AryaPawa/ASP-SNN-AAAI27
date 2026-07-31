@@ -32,8 +32,15 @@ def make_loaders(cfg, corruption_fn=None, severity=0):
 
 
 def summarize(model, ev, cfg, thetas):
-    rows = M.theta_sweep(ev["raw"]["logits"], ev["raw"]["margins"],
-                         ev["raw"]["labels"], thetas)
+    # T11: report BOTH readouts so the difference is visible, not silent. The
+    # paper default is mean_prefix (average logits up to T_theta); "last" is the
+    # legacy single-step readout kept for comparison.
+    readout = cfg.get("exit_readout", "mean_prefix")
+    logits, margins, labels = (ev["raw"]["logits"], ev["raw"]["margins"],
+                               ev["raw"]["labels"])
+    rows = M.theta_sweep(logits, margins, labels, thetas, readout)
+    other = "last" if readout == "mean_prefix" else "mean_prefix"
+    rows_other = M.theta_sweep(logits, margins, labels, thetas, other)
     for r in rows:
         r.update(M.energy_proxy_pj(r["avg_slices"], cfg.get("points_per_slice", 64),
                                    cfg.get("enc_hidden", 64), cfg["d_model"],
@@ -41,7 +48,8 @@ def summarize(model, ev, cfg, thetas):
         C = cfg["num_classes"]
         r["risk_bound_thm1"] = (C - 1) * (1 - r["theta"]) / C
         r["bound_satisfied"] = r["risk_exited"] <= r["risk_bound_thm1"] + 1e-9
-    return {"acc_full_T": ev["acc_full_T"], "theta_rows": rows,
+    return {"acc_full_T": ev["acc_full_T"], "readout": readout,
+            "theta_rows": rows, f"theta_rows_{other}": rows_other,
             "revisit": ev["revisit"], "drift": ev["drift"], "ece": ev["ece"],
             "aurc": ev["risk_coverage"]["aurc"],
             "ssp_param_count": model.ssp_param_count(),
@@ -117,6 +125,19 @@ def run_variant(base_cfg, variant, exp, seed, device, out_dir, epochs_override):
     summary = summarize(model, ev, cfg, thetas)
     summary.update({"variant": variant["name"], "seed": seed,
                     "experiment": exp["experiment"], "dataset": cfg["dataset"]})
+
+    # T9: certify the exit threshold on the held-out calibration split rather
+    # than reading theta from YAML. Emits calibration.json.
+    from asp.calibrate import build_calib_loader, calibrate_theta_on_calib
+    theta_hat, calib_payload = calibrate_theta_on_calib(
+        model, build_calib_loader(cfg), device, cfg, out_dir=vdir)
+    summary["theta_hat"] = theta_hat
+    summary["calibration"] = {k: v for k, v in calib_payload.items()
+                              if k != "table"}
+    if theta_hat is not None:
+        summary["theta_hat_row"] = M.theta_sweep(
+            ev["raw"]["logits"], ev["raw"]["margins"], ev["raw"]["labels"],
+            [theta_hat], cfg.get("exit_readout", "mean_prefix"))[0]
 
     if exp["type"] == "eval_corruption":
         fn = corruptions.POINT_CORRUPTIONS.get(exp["corruption"]) \
