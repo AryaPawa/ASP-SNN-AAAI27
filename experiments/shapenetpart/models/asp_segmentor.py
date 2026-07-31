@@ -288,7 +288,7 @@ class ASPSegmentor(nn.Module):
             leak=cfg.lif_leak,
             threshold=cfg.lif_threshold,
             learnable_params=getattr(cfg, 'lif_learnable', False),
-            use_mpbn=getattr(cfg, 'lif_use_mpbn', False),
+            use_mpbn=getattr(cfg, 'lif_use_mpbn', True),  # T30: consistent default
         )
 
         self.register_buffer('gumbel_tau',

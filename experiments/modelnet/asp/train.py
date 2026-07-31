@@ -151,18 +151,10 @@ def train_model(cfg: dict, train_loader, test_loader,
     loss_mode      = str(cfg.get("loss_mode", "tet")).lower()
     tet_lambda     = float(cfg.get("tet_lambda", 0.05))
     lambda_sparse  = float(cfg.get("lambda_sparse", 0.005))
+    # T30: lambda_exit / entropy_beta are only read by loss_mode="legacy" below,
+    # which no shipped config selects; kept as a documented alternative.
     lambda_exit    = float(cfg.get("lambda_exit", 0.0))
     entropy_beta   = float(cfg.get("entropy_beta", 0.1))
-
-    mixup_alpha    = float(cfg.get("mixup_alpha", 0.0))
-    cutmix_alpha   = float(cfg.get("cutmix_alpha", 0.0))
-    cutmix_prob    = float(cfg.get("cutmix_prob", 0.5))
-    mix_prob       = float(cfg.get("mix_prob", 1.0))
-    mix_off_epoch  = cfg.get("mix_off_epoch", None)
-    mix_off_epoch  = 2 * epochs // 3 if mix_off_epoch is None else int(mix_off_epoch)
-    mix_grid_hw    = tuple(cfg.get("mix_grid_hw", (4, 4)))
-    mix_patch_hw   = tuple(cfg.get("mix_patch_hw", (8, 8)))
-    mix_in_ch      = int(cfg.get("mix_in_channels", 3))
 
     lambda_kd      = float(cfg.get("lambda_kd", 0.5))
     kd_temp        = float(cfg.get("kd_temp", 4.0))
@@ -179,8 +171,6 @@ def train_model(cfg: dict, train_loader, test_loader,
     if use_amp_req and not use_amp:
         log_fn("[amp] bf16 requested but not supported on this device; "
                "training in fp32.")
-
-    mixer = None
 
     teacher = None
     if cfg.get("teacher_ckpt"):
@@ -207,14 +197,6 @@ def train_model(cfg: dict, train_loader, test_loader,
         + (f"tet_lambda={tet_lambda} " if loss_mode == "tet" else "")
         + f"lambda_sparse={lambda_sparse}"
     )
-    if mixer is not None:
-        log_fn(
-            f"[mix]  mixup_alpha={mixup_alpha} cutmix_alpha={cutmix_alpha} "
-            f"cutmix_prob={cutmix_prob} mix_prob={mix_prob} "
-            f"mix_off_epoch={mix_off_epoch}"
-        )
-    else:
-        log_fn("[mix]  disabled")
     if teacher is not None:
         log_fn(f"[kd]   lambda_kd={lambda_kd} kd_temp={kd_temp}")
 
@@ -223,18 +205,12 @@ def train_model(cfg: dict, train_loader, test_loader,
     for ep in range(epochs):
         model.train()
         tau = anneal_tau(ep, epochs, tau_start, tau_end)
-        mixer_active = (mixer is not None) and (ep < mix_off_epoch)
 
         t0, tot, n = time.time(), 0.0, 0
         for batch in train_loader:
             regions, desc, anchors, labels = [
                 b.to(device) if b is not None else None for b in batch
             ]
-
-            if mixer_active:
-                regions, desc, anchors, labels = mixer(
-                    regions, desc, anchors, labels
-                )
 
             teacher_logits = None
 
@@ -270,7 +246,6 @@ def train_model(cfg: dict, train_loader, test_loader,
         row = {
             "epoch": ep,
             "tau_gumbel": tau,
-            "mix_on": mixer_active,
             "kd_on": teacher is not None,
             "train_loss": tot / max(n, 1),
             "lr": optimizer.param_groups[0]["lr"],

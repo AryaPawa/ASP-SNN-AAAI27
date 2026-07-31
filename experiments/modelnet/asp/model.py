@@ -210,10 +210,7 @@ class ASPModel(nn.Module):
             ctx = self._global_ctx(feats)
         else:
             feats = None
-
-            ctx = None
-            if self.use_global_ctx:
-                ctx = None
+            ctx = None  # T30: global context is not available on the streaming path
 
         u_prev = self.head.membrane
 

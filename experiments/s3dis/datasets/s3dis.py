@@ -100,9 +100,9 @@ class S3DISDataset(Dataset):
 
         if os.path.exists(cache_path):
             summaries = np.load(cache_path).astype(np.float32)
-            expected_D = summary_dim(self.use_rgb, self.use_height) * \
-                         self.room_prior_anchors * 2 // (2 * self.room_prior_anchors) * self.room_prior_anchors
-
+            # T30: removed a dead `expected_D` whose expression
+            # (S * a * 2 // (2*a) * a) is just S * a and was never used; the
+            # shape check below uses summary_dim directly.
             if summaries.shape == (len(self.rooms),
                                    summary_dim(self.use_rgb, self.use_height)):
                 print(f"[S3DIS] Loaded cached room summaries → {cache_path}")

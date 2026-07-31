@@ -104,6 +104,9 @@ class ASPSegmentor(nn.Module):
         self.lif_head = MultiLayerLIF(
             feat_dim=cfg.feat_dim,
             hidden_dim=cfg.hidden_dim,
+            # T30: the LIF head supplies the belief membrane, not a class logit;
+            # its 1-way fc_out is vestigial (the SegmentationHead produces the
+            # per-point logits). Kept at 1 for state-dict stability.
             num_classes=1,
             num_layers=cfg.num_lif_layers,
             leak=cfg.lif_leak,
@@ -148,11 +151,9 @@ class ASPSegmentor(nn.Module):
             xyz_dim=3,
         )
 
-    @staticmethod
-    def aux_weights(T: int) -> list:
-        if T == 1:
-            return [1.0]
-        return [0.1 + 0.9 * (t / (T - 1)) ** 2 for t in range(T)]
+    # T30: aux_weights (a quadratic per-step ramp) was defined but never used --
+    # the trainer follows TET, which weights every step equally (paper: TET
+    # "weight[s] every step equally"). Removed.
 
     def forward(self, slices, geo, sid_arr, cat_ids, pts_features,
                 room_summary=None, fine_slices=None, fine_geo=None,

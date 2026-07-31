@@ -44,7 +44,7 @@ class LIFCell(nn.Module):
     def __init__(self, in_dim: int, out_dim: int,
                  leak: float = 0.9, threshold: float = 1.0,
                  learnable_params: bool = False,
-                 use_mpbn: bool = False):
+                 use_mpbn: bool = True):  # T30: default matches lif_use_mpbn: true
         super().__init__()
         self.out_dim = out_dim
         self.learnable_params = learnable_params
@@ -124,7 +124,7 @@ class MultiLayerLIF(nn.Module):
                  cls_head_dims: list = None,
                  cls_head_dropout: list = None,
                  learnable_params: bool = False,
-                 use_mpbn: bool = False):
+                 use_mpbn: bool = True):  # T30: default matches lif_use_mpbn: true
         super().__init__()
         self.num_layers = num_layers
         self.hidden_dim = hidden_dim
