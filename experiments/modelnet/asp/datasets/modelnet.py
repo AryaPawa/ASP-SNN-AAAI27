@@ -55,7 +55,12 @@ class ModelNetDataset(Dataset):
 
     def __getitem__(self, i):
         pts = self._load(i)
-        g = torch.Generator().manual_seed(i * 6151 + 29)
+        # T28: for TRAINING, draw from the global RNG so augmentation (and point
+        # resampling / hierarchical sampling) VARIES across epochs -- the old
+        # per-index seed gave every epoch the identical transform, i.e. no
+        # stochastic augmentation at all. For test/calib (augment=False) keep a
+        # fixed per-index generator so those splits stay reproducible.
+        g = None if self.augment else torch.Generator().manual_seed(i * 6151 + 29)
         idx = torch.randperm(pts.shape[0], generator=g)[: self.n_points]
         pts = pts[idx]
         pts = normalize_cloud(pts.unsqueeze(0)).squeeze(0)
