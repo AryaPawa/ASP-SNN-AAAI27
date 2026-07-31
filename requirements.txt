@@ -1,3 +1,5 @@
+# Loose install requirements. For the exact reproducibility-grade pins used on
+# the cluster, see requirements-lock.txt and docs/ENVIRONMENT.md (T22).
 torch>=2.0
 numpy>=1.24
 PyYAML>=6.0

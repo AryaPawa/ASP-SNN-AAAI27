@@ -1,0 +1,13 @@
+# Pinned dependency lock file — SKELETON (implementation-plan T22).
+#
+# This file must contain the EXACT versions of every package in the environment
+# that produced the reported cluster results. It is intentionally not filled
+# with guessed versions.
+#
+# TODO(owner): on the cluster environment that produced the paper's runs, run:
+#     pip freeze > requirements-lock.txt
+# and commit the result (replacing this placeholder). Then transcribe the key
+# framework versions (torch, CUDA build, numpy, ...) into docs/ENVIRONMENT.md.
+#
+# The loose, unpinned dependency list for a fresh install lives in
+# requirements.txt. This lock file is the reproducibility-grade pin.
